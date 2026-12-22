@@ -16,12 +16,17 @@ test_that("the pinned build is in ANALYZER_SAME_OUTPUT, so a pin change says wha
   expect_true(sub("^v", "", .analyzer_pins("update.yml")) %in% ANALYZER_SAME_OUTPUT)
 })
 
-test_that("0.5.2 counts as 0.5.0 and 0.5.1, and 0.4.0 stands alone, so this pin re-queues nothing new", {
-  expect_identical(ANALYZER_SAME_OUTPUT, c("0.5.0", "0.5.1", "0.5.2"))
+test_that("0.5.0 to 0.5.3 count as one build and 0.4.0 stands alone, so this pin re-queues nothing new", {
+  expect_identical(ANALYZER_SAME_OUTPUT, c("0.5.0", "0.5.1", "0.5.2", "0.5.3"))
   for (build in ANALYZER_SAME_OUTPUT) {
     expect_identical(.analyzer_output_class(build), ANALYZER_SAME_OUTPUT, info = build)
   }
   expect_identical(.analyzer_output_class("0.4.0"), "0.4.0")
+})
+
+test_that("of the listed builds 0.5.3 alone matches export patterns, so it reads the others' pattern rows again", {
+  expect_identical(ANALYZER_REREAD,
+                   list(builds = setdiff(ANALYZER_SAME_OUTPUT, "0.5.3"), column = "export_patterns"))
 })
 
 test_that("the installed analyzer reports the pinned build, as the class names it", {

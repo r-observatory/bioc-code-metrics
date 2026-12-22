@@ -324,7 +324,7 @@ test_that("0.4.0 rows still go back in the queue, and a move from 0.5.0 to 0.5.1
   on_051 <- .oc_messages(run_update(io, out, shard_size = 10L))
   expect_true("dataset scans invalidated by analyzer change: 0" %in% on_051$messages)
   expect_true("packages to re-read under this analyzer: 0" %in% on_051$messages)
-  expect_true(paste("analyzer 0.5.1, output class 0.5.0 0.5.1 0.5.2;",
+  expect_true(paste("analyzer 0.5.1, output class 0.5.0 0.5.1 0.5.2 0.5.3;",
                     "latest rows on class: 1 of 1") %in% on_051$messages)
   expect_identical(on_051$value$n_fresh, 0L)
 
@@ -361,7 +361,7 @@ test_that("the 0.5.2 pin analyses nothing on a database whose latest rows are 0.
   expect_false(pinned$value$changed)
   expect_true("dataset scans invalidated by analyzer change: 0" %in% pinned$messages)
   expect_true("packages to re-read under this analyzer: 0" %in% pinned$messages)
-  expect_true(paste("analyzer 0.5.2, output class 0.5.0 0.5.1 0.5.2;",
+  expect_true(paste("analyzer 0.5.2, output class 0.5.0 0.5.1 0.5.2 0.5.3;",
                     "latest rows on class: 2 of 2") %in% pinned$messages)
   st <- status()
   expect_identical(c(st$n_shard, st$n_versions, st$n_remaining), c(0L, 0L, 0L))
