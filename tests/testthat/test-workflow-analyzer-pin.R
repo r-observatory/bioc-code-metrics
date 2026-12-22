@@ -24,9 +24,11 @@ test_that("0.5.0 to 0.5.3 count as one build and 0.4.0 stands alone, so this pin
   expect_identical(.analyzer_output_class("0.4.0"), "0.4.0")
 })
 
-test_that("of the listed builds 0.5.3 alone matches export patterns, so it reads the others' pattern rows again", {
-  expect_identical(ANALYZER_REREAD,
-                   list(builds = setdiff(ANALYZER_SAME_OUTPUT, "0.5.3"), column = "export_patterns"))
+test_that("of the listed builds 0.5.3 alone reads exports as R does, so it reads the rows that change again", {
+  expect_identical(ANALYZER_REREAD, list(builds = setdiff(ANALYZER_SAME_OUTPUT, "0.5.3"),
+                                         column = "export_patterns", since = "2026-12-22"))
+  pkgs <- .reread_rule()$packages
+  expect_identical(pkgs, sort(pkgs, method = "radix"))
 })
 
 test_that("the installed analyzer reports the pinned build, as the class names it", {

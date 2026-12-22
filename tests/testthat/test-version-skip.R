@@ -198,7 +198,7 @@ test_that("the prior holds a package's stored rows, API rows, state rows and tex
   .vst_run(root, out, "vstpkg", "1.2")
   con <- DBI::dbConnect(RSQLite::SQLite(), file.path(out, DB_FILENAME))
   withr::defer(DBI::dbDisconnect(con))
-  p <- .prior_state(con, con, "vstpkg", "0.4.0-test")[["vstpkg"]]
+  p <- .prior_state(con, con, "vstpkg", "0.4.0-test", build = "0.4.0-test", reread = NULL)[["vstpkg"]]
   o <- order(numeric_version(p$stored$version))
   expect_identical(p$stored$version[o], c("1.0", "1.1", "1.2"))
   expect_identical(as.logical(p$stored$latest[o]), c(FALSE, FALSE, TRUE))
@@ -218,7 +218,7 @@ test_that("a package with nothing stored gets an empty prior, and every version 
   .vst_run(root, out, "vstpkg", "1.1")
   con <- DBI::dbConnect(RSQLite::SQLite(), file.path(out, DB_FILENAME))
   withr::defer(DBI::dbDisconnect(con))
-  prior <- .prior_state(con, con, c("vstpkg", "newpkg"), "0.4.0-test")
+  prior <- .prior_state(con, con, c("vstpkg", "newpkg"), "0.4.0-test", build = "0.4.0-test", reread = NULL)
   expect_named(prior, c("vstpkg", "newpkg"))
   e <- prior[["newpkg"]]
   expect_identical(vapply(e[c("stored", "api", "state")], nrow, integer(1L)),
@@ -234,7 +234,7 @@ test_that("a summary column the database lacks reads as NULL", {
   DBI::dbWriteTable(con, SUMMARY_TABLE, data.frame(
     package = "p", version = c("1.0", "1.1"), analyzer_version = "0.5.2",
     released = "2026-01-01", stringsAsFactors = FALSE))
-  p <- .prior_state(con, con, "p", "0.5.2")[["p"]]
+  p <- .prior_state(con, con, "p", "0.5.2", build = "0.5.2", reread = NULL)[["p"]]
   expect_identical(p$stored$version, c("1.0", "1.1"))
   expect_identical(p$stored$released, c("2026-01-01", "2026-01-01"))
   expect_true(all(is.na(p$stored$detail_scanned)))
@@ -245,7 +245,7 @@ test_that("a summary column the database lacks reads as NULL", {
   DBI::dbAppendTable(con, VERSION_STATE_TABLE, data.frame(
     package = "p", version = c("1.0", "1.1"), commit_sha = c("c1", "c2"),
     tree_sha = c("t1", "t2"), rows_generation = 1L, stringsAsFactors = FALSE))
-  p <- .prior_state(con, con, "p", "0.5.2")[["p"]]
+  p <- .prior_state(con, con, "p", "0.5.2", build = "0.5.2", reread = NULL)[["p"]]
   expect_identical(.vs_plan(c("1.0", "1.1"), p)$reason, c("metrics", "metrics"))
 })
 test_that("only text readings by 0.5.0 or later count", {
@@ -254,7 +254,7 @@ test_that("only text readings by 0.5.0 or later count", {
     package = "p", version = c("1.0", "1.1"), analyzer_version = c("0.4.0", "0.5.2"),
     n_fields = 5L, has_release_notes = 0L, read_at = "2026-09-01T00:00:00Z",
     stringsAsFactors = FALSE))
-  p <- .prior_state(con, con, "p", "0.5.2")[["p"]]
+  p <- .prior_state(con, con, "p", "0.5.2", build = "0.5.2", reread = NULL)[["p"]]
   expect_identical(p$text_ok, "1.1")
 })
 test_that("the prior is the same whatever the chunk size", {
@@ -270,8 +270,8 @@ test_that("the prior is the same whatever the chunk size", {
     package = "c", version = "1.0", analyzer_version = "0.5.2", n_fields = 5L,
     stringsAsFactors = FALSE))
   pkgs <- c("a", "b", "c", "d")
-  expect_identical(.prior_state(con, con, pkgs, "0.5.2", chunk = 1L),
-                   .prior_state(con, con, pkgs, "0.5.2"))
+  expect_identical(.prior_state(con, con, pkgs, "0.5.2", build = "0.5.2", reread = NULL, chunk = 1L),
+                   .prior_state(con, con, pkgs, "0.5.2", build = "0.5.2", reread = NULL))
 })
 
 # ---- A walk with a prior ------------------------------------------------------
@@ -285,7 +285,7 @@ test_that("the prior is the same whatever the chunk size", {
   .vst_run(root, out, "vstpkg", versions[[length(versions)]])
   con <- DBI::dbConnect(RSQLite::SQLite(), file.path(out, DB_FILENAME))
   on.exit(DBI::dbDisconnect(con))
-  list(root = root, src = src, prior = .prior_state(con, con, "vstpkg", "0.4.0-test")[["vstpkg"]])
+  list(root = root, src = src, prior = .prior_state(con, con, "vstpkg", "0.4.0-test", build = "0.4.0-test", reread = NULL)[["vstpkg"]])
 }
 
 # A fresh clone of the fixture's source, as the next run makes it.
