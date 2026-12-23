@@ -423,7 +423,7 @@ test_that("a release read without a state row is left with none, so the next pla
   expect_identical(fx$row("1.1")$loc_r, 99L)
   expect_identical(fx$state_versions(), c("1.0", "1.2"))
   expect_identical(fx$state_row("1.2")$prev_commit, "c2b")
-  prior <- .prior_state(fx$con, fx$con, "p", NA_character_)[["p"]]
+  prior <- .prior_state(fx$con, fx$con, "p", NA_character_, build = NA_character_, reread = NULL)[["p"]]
   listing <- data.frame(version = c("1.0", "1.1", "1.2"), commit = c("c1", "c2b", "c3"),
                         stringsAsFactors = FALSE)
   plan <- .read_plan(listing, c("t1", "t2b", "t3"), prior)

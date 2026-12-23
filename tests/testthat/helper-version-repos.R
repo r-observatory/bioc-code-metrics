@@ -29,13 +29,15 @@
   "1.3" = list(exports = c("c", "d"),
                code = c("c <- function() 3", "d <- function() 4")))
 
-# Commit one release on devel and cut its branch there, as Bioconductor does.
-.vst_release <- function(dir, pkg, ver, date) {
+# Commit one release on devel and cut its branch there, as Bioconductor does,
+# with `namespace` as its NAMESPACE.
+.vst_release <- function(dir, pkg, ver, date,
+                         namespace = sprintf("export(%s)", .VST_RELEASES[[ver]]$exports)) {
   rel <- .VST_RELEASES[[ver]]
   writeLines(c(paste("Package:", pkg), paste("Version:", ver), "Title: T",
                "Description: T.", "Author: T", "Maintainer: T <t@t.test>",
                "License: MIT"), file.path(dir, "DESCRIPTION"))
-  writeLines(sprintf("export(%s)", rel$exports), file.path(dir, "NAMESPACE"))
+  writeLines(namespace, file.path(dir, "NAMESPACE"))
   dir.create(file.path(dir, "R"), showWarnings = FALSE)
   writeLines(rel$code, file.path(dir, "R", "code.R"))
   .vst_git(dir, "add", "-A", date = date)
