@@ -213,10 +213,6 @@ Still deleted:
 
 The newest dated release covers every analysed Bioconductor release of a package, not only the latest: one row each in `bioc_code_summary` and `bioc_api_history`, the per-file churn between consecutive releases in `bioc_code_churn`, and per-function and call-graph detail in `bioc_functions` and `bioc_call_edges` for each release the analyzer reported any for. It keeps no copy of the rows a later analysis replaced. A package is analysed again, across all its release branches, when Bioconductor has a new release, among other reasons. `upsert_shard` in `scripts/export.R` then deletes all of the package's rows from those five tables and writes the new ones, `upsert_datasets` does the same in `bioc_dataset_versions` and `bioc_datasets` in the dataset database, and a retired column is dropped from `bioc_code_summary` (see Retired columns). What an earlier analysis wrote is then only in the dated releases published before the package was analysed again. `KEEP: "all"` stays until a retention rule for these metrics releases is approved on its own.
 
-## License
-
-The packages analyzed come from [Bioconductor](https://bioconductor.org/), each under its own license. This repository is proprietary. Copyright (c) 2026 HJJB, LLC. All rights reserved; see [LICENSE](LICENSE).
-
 ## Feedback
 
 Found a bug, a wrong number, or a missing package? Report it at [r-observatory/feedback](https://github.com/r-observatory/feedback/issues/new/choose). All feedback about R Observatory, the site, the data, and the pipelines, is tracked in one place.
