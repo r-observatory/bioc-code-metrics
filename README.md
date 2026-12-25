@@ -1,10 +1,11 @@
 # bioc-code-metrics
 
-This pipeline computes per-release code and quality metrics for Bioconductor
-packages by cloning each package's `github.com/bioc` repository and analyzing
-every Bioconductor release branch (`RELEASE_X_Y`). It publishes the results as a
-SQLite database to the `r-observatory/bioc-code-metrics` GitHub repository for
-downstream consumers.
+This pipeline computes code and quality metrics for Bioconductor packages, one
+row per package and Bioconductor release, by cloning each package's
+`github.com/bioc` repository and analyzing every release branch (`RELEASE_X_Y`)
+with [rpkg-analyzer](https://github.com/r-observatory/rpkg-analyzer). No package
+code is run. On 2026-12-25 it held 53,008 rows for 3,004 packages, from release
+1.0 to 3.24. The results are two SQLite databases, published as a GitHub release.
 
 For each package release it records structural metrics (file counts, lines of
 code by language, compiled-code share), function counts (exported vs internal),
@@ -16,24 +17,78 @@ series. The metric definitions match the sibling `cran-code-metrics` pipeline so
 CRAN and Bioconductor packages are directly comparable; only the version model
 differs (Bioconductor uses release branches rather than per-version tags).
 
-## Output
+## Get the data
 
-`bioc-code-metrics.db` (published as an asset of a dated `metrics-YYYY-MM-DD`
-release; no run uploads to a release once a later day's release exists, and old
-releases are kept; see Retention):
+Each release has two databases, not compressed: `bioc-code-metrics.db` (1.3 GB:
+metrics, functions, call graphs, churn, release text) and `bioc-data-metrics.db`
+(240 MB: the datasets packages ship).
 
-- `bioc_code_summary` - one row per package release, with the metric columns and
-  the release date.
-- `bioc_code_churn` - added and deleted lines per file between consecutive
-  releases.
-- `bioc_api_history` - exported-symbol additions and removals per release.
+```sh
+gh release download --repo r-observatory/bioc-code-metrics --pattern bioc-code-metrics.db
+```
+
+```r
+options(timeout = 3600)  # R stops a download after 60 seconds otherwise
+download.file(
+  "https://github.com/r-observatory/bioc-code-metrics/releases/latest/download/bioc-code-metrics.db",
+  "bioc-code-metrics.db", mode = "wb"
+)
+library(DBI)
+con <- dbConnect(RSQLite::SQLite(), "bioc-code-metrics.db")
+
+# One package, release by release, with its own version numbers
+x <- dbGetQuery(con, "
+  SELECT s.version AS bioc_release, v.package_version, s.loc_r, s.n_exports, s.has_tests
+  FROM bioc_code_summary s
+  LEFT JOIN bioc_release_versions v
+    ON v.package = s.package AND v.version = s.version
+  WHERE s.package = 'limma'
+")
+x[order(numeric_version(x$bioc_release)), ]
+dbDisconnect(con)
+```
+
+```python
+import sqlite3
+import urllib.request
+
+urllib.request.urlretrieve(
+    "https://github.com/r-observatory/bioc-code-metrics/releases/latest/download/bioc-code-metrics.db",
+    "bioc-code-metrics.db",
+)
+con = sqlite3.connect("bioc-code-metrics.db")
+print(con.execute(
+    "SELECT version, COUNT(*) FROM bioc_code_summary GROUP BY version"
+).fetchall())
+con.close()
+```
+
+For Bioconductor's data together with the other R Observatory sources, use
+[r-observatory/data](https://github.com/r-observatory/data) or the site,
+[observe.rstats.dev](https://observe.rstats.dev).
+
+## Tables
+
+`bioc-code-metrics.db`:
+
+- `bioc_code_summary` - one row per package release, with the metric columns. Key
+  `package`, `version`. Lists, such as `authors` and `dep_list`, are JSON text.
+- `bioc_api_history` - exported-symbol additions and removals per release, as JSON
+  arrays. Key `package`, `version`.
+- `bioc_code_churn` - added and deleted lines between consecutive releases, one row
+  per `package`, `version` and `file`.
+- `bioc_functions` - one row per function in each release, R and compiled.
+- `bioc_call_edges` - one row per call from one function to another in each release.
+  `graph` says which: `r`, `c`, `fortran`, `rust`, or `native` for calls from R into
+  compiled code.
 - `bioc_description_fields` - the latest analysed release's RdMacros,
   RoxygenNote, SystemRequirements, Language, LazyData, Date and `Config/*`
-  DESCRIPTION fields, each value capped at 16,384 bytes.
+  DESCRIPTION fields, each value capped at 16,384 bytes. Key `package`, `field`.
 - `bioc_release_notes` - the NEWS section for the latest analysed release's
-  DESCRIPTION Version, when the analyzer found one, capped at 16,384 bytes.
+  DESCRIPTION Version, when the analyzer found one, capped at 16,384 bytes. Key
+  `package`.
 - `bioc_release_versions` - the DESCRIPTION Version of each package in each
-  analysed Bioconductor release. Merged downstream.
+  analysed Bioconductor release (`package_version`). Key `package`, `version`.
 - `bioc_version_state` - for each stored version, the release branch commit and
   tree its rows were read from, the version and commit before it in that walk,
   its deprecation signals and its `rows_generation`. Pipeline state: the data
@@ -41,13 +96,48 @@ releases are kept; see Retention):
   lacks.
 - `bioc_description_history`, `bioc_release_notes_history` and
   `bioc_release_text_versions` - every DESCRIPTION field and NEWS section of
-  every analysed release, and which releases were read. Not merged downstream.
+  every analysed release, uncut, and which releases were read. Not merged into
+  `observatory.db`.
 
-`bioc-data-metrics.db` is an asset of the same `metrics-YYYY-MM-DD` release and
-holds the dataset-focused tables.
+`bioc-data-metrics.db`:
 
-Each dated release also carries `code-manifest.json` and `data-manifest.json`,
-one manifest for each database. A separate `run-status.json`, written alongside
+- `bioc_datasets` - one row per dataset a package ships. Key `package`, `name`.
+- `bioc_dataset_versions` - which content a dataset had in each release. Key
+  `package`, `name`, `version`; `content_id` leads to the next table.
+- `bioc_dataset_contents` - one row per distinct content, with its shape, columns
+  and value summaries. Key `content_id`.
+
+## What to know before you use it
+
+- `version` is the Bioconductor release, such as `3.24`, in every table but
+  `bioc_release_versions.package_version`. It is text, and as text or as a
+  number `3.10` sorts before `3.9`; use `numeric_version()` in R.
+- `released` in `bioc_code_summary` is the date of the newest commit on the
+  package's release branch, not the day Bioconductor was released. It moves when a
+  release branch gets a fix.
+- Release branches only: the devel branch is not analyzed. Annotation packages have
+  no repository there and are missing, and so are a few packages too big for the
+  runner.
+- Every figure comes from reading the source, so calls made while a package runs are
+  not in the call graph. NULL means there is no figure, which is not zero.
+- `undocumented_params_rate` is too high for many packages in every row written so far
+  (`analyzer_version` up to 0.5.3). The analyzer's README says why; the fix is not
+  released yet.
+- `confidence` in `bioc_dataset_versions` is `exact`, `degraded` or `unmeasured`. An
+  unmeasured dataset has no `content_id`.
+- What the metrics mean is in the
+  [analyzer's README](https://github.com/r-observatory/rpkg-analyzer#readme).
+
+## Updates
+
+A run starts every day at 04:00 UTC, but it publishes a new `metrics-YYYY-MM-DD`
+release only when something changed, so the newest one can be some days old. The
+manifests on that release are replaced by every run:
+[code-manifest.json](https://github.com/r-observatory/bioc-code-metrics/releases/latest/download/code-manifest.json)
+gives `last_checked` and `last_changed`. No run uploads a database to a release once a later
+day's release exists, and old releases are kept (see Retention).
+
+Each release also carries `data-manifest.json`; each manifest lists the rows per table and the size of its database. A separate `run-status.json`, written alongside
 but not published, carries the `changed` and `bootstrap_complete` flags that
 drive the shard loop.
 
