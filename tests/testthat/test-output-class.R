@@ -51,15 +51,15 @@ test_that("rows and read attempts of a build in the class survive a move within 
   expect_identical(.analyzer_read_exhausted(con), "p1")
 })
 
-test_that("the 0.5.4 pin re-queues every package whose latest row an older build wrote", {
-  con <- .oc_db(c("0.5.2", "0.5.3", "0.5.4", "0.5.3"))
+test_that("the 0.5.5 pin re-queues every package whose latest row an older build wrote", {
+  con <- .oc_db(c("0.5.2", "0.5.3", "0.5.5", "0.5.3"))
   on.exit(DBI::dbDisconnect(con), add = TRUE)
   # The class the scripts hold, not one the test names.
-  expect_identical(.invalidate_stale_dataset_scans(con, "0.5.4"), 3L)
-  expect_identical(.forget_other_builds_read_attempts(con, "0.5.4"), 3L)
+  expect_identical(.invalidate_stale_dataset_scans(con, "0.5.5"), 3L)
+  expect_identical(.forget_other_builds_read_attempts(con, "0.5.5"), 3L)
   expect_identical(.oc_scanned(con), "p3")
   expect_identical(.analyzer_read_exhausted(con), "p3")
-  expect_identical(.n_latest_on_class(con, "0.5.4"), c(on_class = 1L, latest = 4L))
+  expect_identical(.n_latest_on_class(con, "0.5.5"), c(on_class = 1L, latest = 4L))
 })
 
 test_that("with the class naming only the old build, the same move re-queues them", {

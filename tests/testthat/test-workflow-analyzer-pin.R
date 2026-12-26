@@ -7,19 +7,19 @@
   sub("^gh release download (v[0-9.]+) .*$", "\\1", hits)
 }
 
-test_that("update.yml and test.yml install rpkg-analyzer v0.5.4", {
-  expect_identical(.analyzer_pins("update.yml"), "v0.5.4")
-  expect_identical(.analyzer_pins("test.yml"), "v0.5.4")
+test_that("update.yml and test.yml install rpkg-analyzer v0.5.5", {
+  expect_identical(.analyzer_pins("update.yml"), "v0.5.5")
+  expect_identical(.analyzer_pins("test.yml"), "v0.5.5")
 })
 
 test_that("the pinned build is in ANALYZER_SAME_OUTPUT, so a pin change says what it re-queues", {
   expect_true(sub("^v", "", .analyzer_pins("update.yml")) %in% ANALYZER_SAME_OUTPUT)
 })
 
-test_that("0.5.4 stands alone, because it writes rows no build before it writes", {
-  expect_identical(ANALYZER_SAME_OUTPUT, "0.5.4")
-  expect_identical(.analyzer_output_class("0.5.4"), "0.5.4")
-  expect_false("0.5.4" %in% .analyzer_output_class("0.5.3"))
+test_that("0.5.5 stands alone, because it writes rows no build before it writes", {
+  expect_identical(ANALYZER_SAME_OUTPUT, "0.5.5")
+  expect_identical(.analyzer_output_class("0.5.5"), "0.5.5")
+  expect_false("0.5.5" %in% .analyzer_output_class("0.5.3"))
 })
 
 test_that("the installed analyzer reports the pinned build, as the class names it", {

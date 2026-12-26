@@ -137,12 +137,17 @@ for each:
   runner.
 - Every figure comes from reading the source, so calls made while a package runs are
   not in the call graph. NULL means there is no figure, which is not zero.
-- `analyzer_version` says which build read a row. Moving to 0.5.4 reads every release
-  of every package again, which can take more than one day. Until it is done, some rows
-  are still from an older build: their 24 new columns are NULL and their packages have
-  no rows in `bioc_external_calls`. Compare packages on rows of one build.
-- `undocumented_params_rate` is right from 0.5.4 on. In a row of an older build it is
+- `analyzer_version` says which build read a row. Moving to 0.5.5 reads every release
+  of every package again, which takes about five hours and can end on the next day.
+  Until it is done, some rows are still from an older build: their 24 new columns are
+  NULL and their packages have no rows in `bioc_external_calls`. Compare packages on
+  rows of one build.
+- `undocumented_params_rate` is right from 0.5.5 on. In a row of an older build it is
   too high for many packages.
+- 0.5.5 also corrects `compiled_external_lib_exposure`, `sysreq_has_java`,
+  `comment_lines_src` and `translations`, and for data sets the places of missing
+  values, `crs_epsg`, `dt_indices`, `n_nan`, `n_infinite_pos` and `n_infinite_neg`. The
+  analyzer's README says what was wrong in the rows of an older build.
 - `confidence` in `bioc_dataset_versions` is `exact`, `degraded` or `unmeasured`. An
   unmeasured dataset has no `content_id`.
 - What the metrics mean is in the
@@ -190,11 +195,15 @@ When a clone from `github.com/bioc` fails for any reason but its time limit, the
 
 Each worker clones a package, analyzes it across all its release branches, and deletes it before taking the next, so disk holds at most one package per worker (the largest fallback packages take about 3.6 GB each while they run). Metrics are computed from git and the package source; there is no external `cloc` dependency.
 
-Moving the rpkg-analyzer pin re-queues every package unless `ANALYZER_SAME_OUTPUT` in `scripts/config.R` also names the build the stored rows came from. Add a build there only when the analyzer gate has shown that it reproduces the pinned build record for record, and quote the gate report in the pin PR; to rescan on purpose, set the list to the new pin alone, as 0.5.4 does. `test-workflow-analyzer-pin.R` fails while the pinned build is missing from the list, so the choice is made in the PR that moves the pin. Each run prints the output class and how many latest rows it covers, and the manifests carry `analyzer_version`, `output_class` and `n_latest_on_build` under `bootstrap`.
+Moving the rpkg-analyzer pin re-queues every package unless `ANALYZER_SAME_OUTPUT` in `scripts/config.R` also names the build the stored rows came from. Add a build there only when the analyzer gate has shown that it reproduces the pinned build record for record, and quote the gate report in the pin PR; to rescan on purpose, set the list to the new pin alone, as 0.5.5 does. `test-workflow-analyzer-pin.R` fails while the pinned build is missing from the list, so the choice is made in the PR that moves the pin. Each run prints the output class and how many latest rows it covers, and the manifests carry `analyzer_version`, `output_class` and `n_latest_on_build` under `bootstrap`.
 
-A rescan goes a shard at a time, and every shard is published. A package keeps all its rows until its shard has read every release of it again, so the database holds rows of both builds for a while, and no package is without its rows. A run works until its time budget is used up, and the run of the next day goes on from there. To see how far it is, compare `n_latest_on_build` in the manifest with the number of packages.
+A rescan goes a shard at a time, and every shard is published. A package keeps all its rows until its shard has read every release of it again, so the database holds rows of both builds for a while, and no package is without its rows. A run works until its time budget is used up, and the run of the next day goes on from there: the last full rescan stopped there after 4 hours and 50 minutes, and left 64 packages for the next day. To see how far it is, compare `n_latest_on_build` in the manifest with `n_analyzed` beside it, the number of packages stored.
+
+Stored packages that Bioconductor no longer lists come last and are read again once too: Bioconductor keeps their repositories. One that cannot be fetched all the same keeps its old rows, and is parked after repeated failures.
 
 When none are left, look at `parked` in the manifests. A package that the new build could not read keeps its old rows, and is parked after repeated failures. While it is parked it gets no new releases either. `--unpark` tries it again, and `analyze` or `timeout` above 0 there means some rows are still the old build's.
+
+Going back to 0.5.3 means going back to the scripts of that time as well, and they do not know `bioc_external_calls`. Drop the table in the same step, or it stays in the database and goes stale. The pin alone cannot go back: each shard would then delete calls and write none.
 
 In the API history, `exports_added`, `exports_removed` and `n_exports` come from the pipeline's own reading of the NAMESPACE, not from the analyzer. When a version is read again, the diff of the version after it is worked out again too, even if that one is not read.
 
