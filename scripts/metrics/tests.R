@@ -132,7 +132,7 @@ metrics_tests <- function(ctx) {
 
   # ---- test_to_code_ratio ----------------------------------------------------
 
-  r_files   <- ctx$find("^R/")
+  r_files   <- ctx$find(R_SOURCE_RE)
   loc_r     <- loc_for(r_files)
   loc_tests <- loc_for(test_files)
 

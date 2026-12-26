@@ -16,13 +16,13 @@
                         detail_scanned = 1L,
                         datasets_scanned = ifelse(newest, 1L, NA_integer_), latest = newest,
                         released = "2026-01-01", dep_list = "[]", authors = "[]",
-                        reread = FALSE, stringsAsFactors = FALSE),
+                        stringsAsFactors = FALSE),
     api = data.frame(version = v, exports_added = "[]", exports_removed = "[]",
                      n_exports = 0L, stringsAsFactors = FALSE),
     state = data.frame(version = v, commit_sha = commits, tree_sha = .vs_trees(v),
                        prev_version = c(NA, v[-n]), prev_commit = c(NA, commits[-n]),
                        deprecated = "[]", uses_lifecycle = 0L,
-                       read_at = "2026-09-01T00:00:00Z", rows_generation = 1L,
+                       read_at = "2026-09-01T00:00:00Z", rows_generation = ROWS_GENERATION,
                        stringsAsFactors = FALSE),
     text_ok = v, class = c("0.5.0", "0.5.1", "0.5.2"))
 }
@@ -72,7 +72,7 @@ test_that("a version after one that is read again has its export diff redone", {
   # pipeline's own reading may have changed with it.
   pr <- .vs_prior(v3); pr$stored$analyzer_version[1L] <- "0.4.0"
   expect_identical(.vs_plan(v3, pr)$pred_changed, c(FALSE, TRUE, FALSE))
-  pr <- .vs_prior(v3); pr$stored$reread[2L] <- TRUE
+  pr <- .vs_prior(v3); pr$stored$analyzer_version[2L] <- "0.4.0"
   p <- .vs_plan(v3, pr)
   expect_identical(p$reason, c(NA, "class", NA)); expect_identical(p$pred_changed, c(FALSE, FALSE, TRUE))
   # Whatever the reason it is given: a row of another build may also lack its commit.
@@ -83,7 +83,7 @@ test_that("a version after one that is read again has its export diff redone", {
 test_that("an older rows_generation is read, and a NULL one counts as 1", {
   pr <- .vs_prior(v3)
   pr$state$rows_generation <- c(NA, 0L, 1L)
-  expect_identical(.vs_plan(v3, pr)$reason, c(NA, "generation", NA))
+  expect_identical(.vs_plan(v3, pr, generation = 1L)$reason, c(NA, "generation", NA))
   expect_identical(.vs_plan(v3, pr, generation = 2L)$reason, rep("generation", 3L))
 })
 test_that("a version missing n_fns_r or its text reading is read", {
@@ -216,13 +216,13 @@ test_that("the prior holds a package's stored rows, API rows, state rows and tex
   .vst_run(root, out, "vstpkg", "1.2")
   con <- DBI::dbConnect(RSQLite::SQLite(), file.path(out, DB_FILENAME))
   withr::defer(DBI::dbDisconnect(con))
-  p <- .prior_state(con, con, "vstpkg", "0.4.0-test", build = "0.4.0-test", reread = NULL)[["vstpkg"]]
+  p <- .prior_state(con, con, "vstpkg", "0.4.0-test")[["vstpkg"]]
   o <- order(numeric_version(p$stored$version))
   expect_identical(p$stored$version[o], c("1.0", "1.1", "1.2"))
   expect_identical(as.logical(p$stored$latest[o]), c(FALSE, FALSE, TRUE))
   expect_false(any(as.logical(p$stored$n_fns_r_null)))
   expect_identical(sort(p$state$commit_sha), sort(.vst_rev_parse(src, .vst_branch(c("1.0", "1.1", "1.2")))))
-  expect_identical(p$state$rows_generation, rep(1L, 3L))
+  expect_identical(p$state$rows_generation, rep(ROWS_GENERATION, 3L))
   expect_identical(sort(p$api$version), sort(c("1.0", "1.1", "1.2")))
   expect_identical(p$class, "0.4.0-test")
   lv <- list_versions(src)
@@ -236,7 +236,7 @@ test_that("a package with nothing stored gets an empty prior, and every version 
   .vst_run(root, out, "vstpkg", "1.1")
   con <- DBI::dbConnect(RSQLite::SQLite(), file.path(out, DB_FILENAME))
   withr::defer(DBI::dbDisconnect(con))
-  prior <- .prior_state(con, con, c("vstpkg", "newpkg"), "0.4.0-test", build = "0.4.0-test", reread = NULL)
+  prior <- .prior_state(con, con, c("vstpkg", "newpkg"), "0.4.0-test")
   expect_named(prior, c("vstpkg", "newpkg"))
   e <- prior[["newpkg"]]
   expect_identical(vapply(e[c("stored", "api", "state")], nrow, integer(1L)),
@@ -252,7 +252,7 @@ test_that("a summary column the database lacks reads as NULL", {
   DBI::dbWriteTable(con, SUMMARY_TABLE, data.frame(
     package = "p", version = c("1.0", "1.1"), analyzer_version = "0.5.2",
     released = "2026-01-01", stringsAsFactors = FALSE))
-  p <- .prior_state(con, con, "p", "0.5.2", build = "0.5.2", reread = NULL)[["p"]]
+  p <- .prior_state(con, con, "p", "0.5.2")[["p"]]
   expect_identical(p$stored$version, c("1.0", "1.1"))
   expect_identical(p$stored$released, c("2026-01-01", "2026-01-01"))
   expect_true(all(is.na(p$stored$detail_scanned)))
@@ -262,8 +262,8 @@ test_that("a summary column the database lacks reads as NULL", {
   # With state rows matching the listing, the metrics rule is the first one they fail.
   DBI::dbAppendTable(con, VERSION_STATE_TABLE, data.frame(
     package = "p", version = c("1.0", "1.1"), commit_sha = c("c1", "c2"),
-    tree_sha = c("t1", "t2"), rows_generation = 1L, stringsAsFactors = FALSE))
-  p <- .prior_state(con, con, "p", "0.5.2", build = "0.5.2", reread = NULL)[["p"]]
+    tree_sha = c("t1", "t2"), rows_generation = ROWS_GENERATION, stringsAsFactors = FALSE))
+  p <- .prior_state(con, con, "p", "0.5.2")[["p"]]
   expect_identical(.vs_plan(c("1.0", "1.1"), p)$reason, c("metrics", "metrics"))
 })
 test_that("only text readings by 0.5.0 or later count", {
@@ -272,7 +272,7 @@ test_that("only text readings by 0.5.0 or later count", {
     package = "p", version = c("1.0", "1.1"), analyzer_version = c("0.4.0", "0.5.2"),
     n_fields = 5L, has_release_notes = 0L, read_at = "2026-09-01T00:00:00Z",
     stringsAsFactors = FALSE))
-  p <- .prior_state(con, con, "p", "0.5.2", build = "0.5.2", reread = NULL)[["p"]]
+  p <- .prior_state(con, con, "p", "0.5.2")[["p"]]
   expect_identical(p$text_ok, "1.1")
 })
 test_that("the prior is the same whatever the chunk size", {
@@ -288,8 +288,8 @@ test_that("the prior is the same whatever the chunk size", {
     package = "c", version = "1.0", analyzer_version = "0.5.2", n_fields = 5L,
     stringsAsFactors = FALSE))
   pkgs <- c("a", "b", "c", "d")
-  expect_identical(.prior_state(con, con, pkgs, "0.5.2", build = "0.5.2", reread = NULL, chunk = 1L),
-                   .prior_state(con, con, pkgs, "0.5.2", build = "0.5.2", reread = NULL))
+  expect_identical(.prior_state(con, con, pkgs, "0.5.2", chunk = 1L),
+                   .prior_state(con, con, pkgs, "0.5.2"))
 })
 
 # ---- A walk with a prior ------------------------------------------------------
@@ -303,7 +303,7 @@ test_that("the prior is the same whatever the chunk size", {
   .vst_run(root, out, "vstpkg", versions[[length(versions)]])
   con <- DBI::dbConnect(RSQLite::SQLite(), file.path(out, DB_FILENAME))
   on.exit(DBI::dbDisconnect(con))
-  list(root = root, src = src, prior = .prior_state(con, con, "vstpkg", "0.4.0-test", build = "0.4.0-test", reread = NULL)[["vstpkg"]])
+  list(root = root, src = src, prior = .prior_state(con, con, "vstpkg", "0.4.0-test")[["vstpkg"]])
 }
 
 # A fresh clone of the fixture's source, as the next run makes it.
@@ -503,8 +503,11 @@ test_that("functions and edges come from every release read, and from no release
   w <- .vs_walked()
   .vst_move_branch(w$src, "1.1")
   clone <- .vs_clone(w)
-  .vs_stub(detail = TRUE)
+  withr::local_envvar(RPKG_ANALYZER_BIN = .stub_analyzer_bin(
+    withr::local_tempdir(), "0.5.4", reads = names(.VST_RELEASES), detail = TRUE))
   full <- analyze_package(clone, "vstpkg")
+  # The external calls are the newest's alone.
+  expect_identical(full$external_calls$version, "1.2")
   expect_identical(full$functions$version, c("1.0", "1.1", "1.2"))
   expect_identical(full$edges$version, c("1.0", "1.1", "1.2"))
   res <- analyze_package(clone, "vstpkg", prior = w$prior)
@@ -513,6 +516,7 @@ test_that("functions and edges come from every release read, and from no release
                    .vs_no_rownames(full$functions[full$functions$version == "1.1", ]))
   expect_identical(.vs_no_rownames(res$edges),
                    .vs_no_rownames(full$edges[full$edges$version == "1.1", ]))
+  expect_identical(nrow(res$external_calls), 0L)
   expect_identical(.vs_no_rownames(res$datasets),
                    .vs_no_rownames(full$datasets[full$datasets$version == "1.1", ]))
   expect_identical(res$datasets$is_current, 0L)
@@ -930,6 +934,8 @@ test_that("a deleted branch goes and the skipped newest keeps its current links"
   expect_identical(.vs_rows(skip, "vstpkg"), .vs_rows(full, "vstpkg"))
 })
 test_that("the first skip run on a database from before rows_generation skips its recorded versions", {
+  # A NULL generation is 1, so only a run of generation 1 finds these rows current.
+  .local_global("ROWS_GENERATION", 1L)
   .vs_stub()
   root <- withr::local_tempdir()
   src <- .vst_source(root, "vstpkg", c("1.0", "1.1", "1.2"))

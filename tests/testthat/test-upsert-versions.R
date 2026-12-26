@@ -51,6 +51,11 @@
              stringsAsFactors = FALSE)
 }
 
+.uv_external_calls <- function(v, called, pkg = "p") {
+  data.frame(package = pkg, version = v, called_package = called, `function` = "f", calls = 2L,
+             check.names = FALSE, stringsAsFactors = FALSE)
+}
+
 .uv_state <- function(v, commit, prev_version, prev_commit, read_at, generation = 1L,
                       pkg = "p") {
   data.frame(package = pkg, version = v, commit_sha = commit, tree_sha = sub("c", "t", commit),
@@ -82,8 +87,8 @@
 .uv_keys <- function(v, pkg = "p") data.frame(package = rep(pkg, length(v)), version = v,
                                               stringsAsFactors = FALSE)
 
-# Each of `pkgs` stored at 1.0, 1.1 and 1.2, with detail for every release, and
-# package q at 2.0, all written by upsert_shard, in a fresh code and data
+# Each of `pkgs` stored at 1.0, 1.1 and 1.2, with detail for every release and
+# the external calls of the newest, and package q at 2.0, all written by upsert_shard, in a fresh code and data
 # database under one directory. Returns an environment holding the connections
 # and readers of what they hold.
 .uv_fixture <- function(pkgs = "p", env = parent.frame()) {
@@ -103,6 +108,7 @@
     api = .uv_api(v, c('["a"]', '["b"]', "[]"), c(1, 2, 2), pkg),
     functions = .uv_functions(v, c("f0", "f1", "f2"), pkg),
     edges = .uv_edges(v, c("f0", "f1", "f2"), pkg),
+    external_calls = .uv_external_calls("1.2", "stats", pkg),
     description = .uv_description("1.2", "Old", pkg),
     notes = .uv_notes("1.2", pkg),
     state = .uv_state(v, c("c1", "c2", "c3"), c(NA, "1.0", "1.1"), c(NA, "c1", "c2"),
@@ -114,6 +120,7 @@
   upsert_shard(fx$con, rbind(bind("summary"), q),
                churn_df = bind("churn"), api_df = bind("api"),
                functions_df = bind("functions"), edges_df = bind("edges"),
+               external_calls_df = bind("external_calls"),
                description_df = bind("description"), release_notes_df = bind("notes"),
                state_df = rbind(bind("state"),
                                 .uv_state("2.0", "c9", NA, NA, "2026-09-01T00:00:00Z",
@@ -204,6 +211,7 @@
     api_df = .uv_api(c("1.1", "1.3"), c('["a","b"]', '["c"]'), c(2, 3), pkg),
     functions_df = .uv_functions("1.3", "f3", pkg),
     edges_df = .uv_edges("1.3", "f3", pkg),
+    external_calls_df = .uv_external_calls("1.3", "utils", pkg),
     state_df = rbind(.uv_state("1.3", "c4", "1.2", "c3", "2026-10-20T00:00:00Z",
                                ROWS_GENERATION, pkg),
                      .uv_state("1.1", "c2", NA, NA, "2026-09-01T00:00:00Z", pkg = pkg)),
@@ -228,6 +236,7 @@
     api_df = .uv_api("1.1", '["a","b"]', 2, pkg),
     functions_df = .empty_functions_df(),
     edges_df = .empty_edges_df(),
+    external_calls_df = .empty_external_calls_df(),
     state_df = .uv_state("1.1", "c2", NA, NA, "2026-09-01T00:00:00Z", pkg = pkg),
     row_keys = .uv_keys("1.0", pkg),
     api_keys = .uv_keys(c("1.0", "1.1"), pkg),
@@ -250,6 +259,7 @@
     api_df = .uv_api(c("1.1", "1.2"), c('["e"]', "[]"), c(3, 3)),
     functions_df = .uv_functions("1.1", "f1b"),
     edges_df = .uv_edges("1.1", "f1b"),
+    external_calls_df = .empty_external_calls_df(),
     state_df = rbind(.uv_state("1.1", "c2b", "1.0", "c1", "2026-10-20T00:00:00Z",
                                ROWS_GENERATION),
                      .uv_state("1.2", "c3", "1.1", "c2b", "2026-09-01T00:00:00Z")),
@@ -359,6 +369,24 @@ test_that("churn, functions and edges are replaced for the releases read or gone
                                          before_edges[before_edges$version == "1.2", ])))
 })
 
+test_that("the external calls are the newest release's alone, and replaced only where it was read", {
+  fx <- .uv_fixture()
+  before <- fx$detail_rows("bioc_external_calls")
+  expect_identical(before, .uv_external_calls("1.2", "stats"))
+  # Nothing read, then an older release read: the newest keeps its rows. A row of
+  # another release in the frame is not written.
+  .uv_write(fx, .uv_newest_skipped())
+  expect_identical(fx$detail_rows("bioc_external_calls"), before)
+  args <- .uv_moved()
+  args$external_calls_df <- .uv_external_calls("1.1", "utils")
+  .uv_write(fx, args)
+  expect_identical(fx$detail_rows("bioc_external_calls"), before)
+
+  fx <- .uv_fixture()
+  .uv_write(fx, .uv_newest_read())
+  expect_identical(fx$detail_rows("bioc_external_calls"), .uv_external_calls("1.3", "utils"))
+})
+
 test_that("the latest-only text is replaced only where the newest was read", {
   fx <- .uv_fixture()
   .uv_write(fx, .uv_newest_read())
@@ -423,10 +451,11 @@ test_that("a release read without a state row is left with none, so the next pla
   expect_identical(fx$row("1.1")$loc_r, 99L)
   expect_identical(fx$state_versions(), c("1.0", "1.2"))
   expect_identical(fx$state_row("1.2")$prev_commit, "c2b")
-  prior <- .prior_state(fx$con, fx$con, "p", NA_character_, build = NA_character_, reread = NULL)[["p"]]
+  prior <- .prior_state(fx$con, fx$con, "p", NA_character_)[["p"]]
   listing <- data.frame(version = c("1.0", "1.1", "1.2"), commit = c("c1", "c2b", "c3"),
                         stringsAsFactors = FALSE)
-  plan <- .read_plan(listing, c("t1", "t2b", "t3"), prior)
+  # The fixture's rows are of generation 1.
+  plan <- .read_plan(listing, c("t1", "t2b", "t3"), prior, generation = 1L)
   expect_identical(plan$reason, c(NA, "unrecorded", NA))
   expect_identical(plan$read, c(FALSE, TRUE, FALSE))
 })

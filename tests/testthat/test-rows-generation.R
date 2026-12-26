@@ -208,7 +208,7 @@
 # whole (the cross-version columns) and the volatile columns. Churn stays, since
 # each release's churn is its own diff from the release before.
 .rg_frozen <- function(res) {
-  frames <- c(res[c("summary", "churn", "api", "functions", "edges", "datasets")],
+  frames <- c(res[c("summary", "churn", "api", "functions", "edges", "external_calls", "datasets")],
               stats::setNames(res$text, paste0("text_", names(res$text))),
               list(state = res$state))
   frames$summary <- frames$summary[, setdiff(names(frames$summary), .CROSS_VERSION_COLS),
@@ -314,7 +314,7 @@ test_that("with ROWS_GOLDEN_ADVISORY=1 a golden that no longer holds skips with 
     stored = data.frame(version = s$version, analyzer_version = class, n_fns_r_null = FALSE,
                         detail_scanned = as.integer(s$detail_scanned), datasets_scanned = 1L,
                         latest = !is.na(s$latest_release_date), released = s$released,
-                        dep_list = s$dep_list, authors = s$authors, reread = FALSE,
+                        dep_list = s$dep_list, authors = s$authors,
                         stringsAsFactors = FALSE),
     api = walk$api[, c("version", "exports_added", "exports_removed", "n_exports")],
     state = walk$state[, setdiff(.VERSION_STATE_COLS, "package")],
