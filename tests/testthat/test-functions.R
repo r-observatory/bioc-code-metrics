@@ -267,3 +267,37 @@ test_that("triple_colon_count is 0 when R/ files exist but have no ::: calls", {
   expect_equal(m$triple_colon_count, 0L)
   expect_equal(m$triple_colon_pkgs,  0L)
 })
+
+# ---------------------------------------------------------------------------
+# Which files are R code
+# ---------------------------------------------------------------------------
+
+test_that("R_SOURCE_RE takes the files R reads as code and nothing else under R/", {
+  code <- c("R/a.R", "R/b.r", "R/c.S", "R/d.s", "R/e.q", "R/0.R", "R/unix/f.R", "R/windows/g.r",
+            "R/a.b.R")
+  other <- c("R/sysdata.rda", "R/notes.md", "R/h.Q", "R/i.Rd", "R/.hidden.R", "R/_j.R", "R/old/k.R",
+             "R/unix/old/l.R", "man/a.Rd", "README.Rmd", "inst/R/m.R", "src/n.s")
+  expect_identical(grep(R_SOURCE_RE, c(code, other), value = TRUE), code)
+})
+
+test_that("every group of metrics that reads R code reads the same files", {
+  code <- "f <- function(x) {\n  library(stats)\n  eval(parse(text = x))\n  stats:::sd(x)\n}\n"
+  measure <- function(path) {
+    map <- list("DESCRIPTION" = "Package: p\nVersion: 1.0\n", "NAMESPACE" = "export(f)\n",
+                "tests/a.R" = "f(1)\n", "R/notes.md" = "one\ntwo\n")
+    map[[path]] <- code
+    ctx <- build_context("p", "1.0", "1.0", "2024-01-01", names(map), function(f) map[[f]] %||% "")
+    c(metrics_functions(ctx), metrics_health(ctx), metrics_security(ctx), metrics_tests(ctx))
+  }
+  want <- measure("R/a.R")
+  expect_identical(want$triple_colon_count, 1L)
+  expect_identical(want$deprecated_idiom_density, 200)
+  expect_identical(want$unsafe_pattern_score, 3L)
+  expect_identical(want$test_to_code_ratio, 1 / 5)
+  for (path in c("R/a.r", "R/a.S", "R/a.s", "R/a.q", "R/unix/a.R")) {
+    expect_identical(measure(path), want, info = path)
+  }
+  # A file R does not read as code counts nowhere.
+  expect_identical(measure("R/old/a.R")$triple_colon_count, 0L)
+  expect_identical(measure("R/old/a.R")$test_to_code_ratio, NA_real_)
+})

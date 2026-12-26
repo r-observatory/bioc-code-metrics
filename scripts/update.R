@@ -607,57 +607,9 @@
   if (build %in% same_output) as.character(same_output) else build
 }
 
-# ANALYZER_REREAD with the packages its file lists, or NULL when there is no
-# rule. The file holds one package a line, and lines that start with # are
-# notes. A list that cannot be read stops the run: without it, the rows of its
-# packages would count as current and nothing would say so.
-.reread_rule <- function(rule = ANALYZER_REREAD, path = ANALYZER_REREAD_FILE) {
-  if (is.null(rule)) return(NULL)
-  if (!file.exists(path)) stop(sprintf("ANALYZER_REREAD_FILE %s does not exist", path), call. = FALSE)
-  pkgs <- trimws(readLines(path, warn = FALSE))
-  pkgs <- pkgs[nzchar(pkgs) & !startsWith(pkgs, "#")]
-  if (!length(pkgs) || anyDuplicated(pkgs) || !all(grepl("^[A-Za-z][A-Za-z0-9.]*$", pkgs))) {
-    stop(sprintf("ANALYZER_REREAD_FILE %s must hold one package a line, each once", path), call. = FALSE)
-  }
-  c(rule, list(packages = pkgs))
-}
-
-# SQL that is 1 on a summary row the rule wants read again under `build` and 0
-# on every other. The queue, the read plan and the count of rows on the class
-# all ask it, so they cannot disagree about a row. A table without a column the
-# rule names has no value on any row, which reads as a row to read again.
-.reread_sql <- function(con, build, reread) {
-  if (is.null(reread) || !length(.analyzer_output_class(build, character(0L))) ||
-      build %in% reread$builds || !SUMMARY_TABLE %in% DBI::dbListTables(con)) {
-    return("0")
-  }
-  fields <- DBI::dbListFields(con, SUMMARY_TABLE)
-  if (!"analyzer_version" %in% fields) return("0")
-  literals <- function(x) paste(DBI::dbQuoteString(con, x), collapse = ", ")
-  when <- c(
-    if (!is.null(reread$column)) {
-      if (reread$column %in% fields) {
-        sprintf("IFNULL(%s, 1) > 0", DBI::dbQuoteIdentifier(con, reread$column))
-      } else {
-        "1"
-      }
-    },
-    if (length(reread$packages)) sprintf("package IN (%s)", literals(reread$packages)),
-    if (!is.null(reread$since)) {
-      if ("assessed_at" %in% fields) {
-        sprintf("(assessed_at IS NULL OR assessed_at >= %s)", literals(reread$since))
-      } else {
-        "1"
-      }
-    })
-  if (!length(when)) return("0")
-  sprintf("(IFNULL(analyzer_version, '') IN (%s) AND (%s))", literals(reread$builds),
-          paste(when, collapse = " OR "))
-}
-
-# Latest rows written by a build in the running build's class and not wanted
-# again by the rule `reread`, and all latest rows: how far a rescan has come.
-.n_latest_on_class <- function(con, build, same_output = ANALYZER_SAME_OUTPUT, reread) {
+# Latest rows written by a build in the running build's class, and all latest
+# rows: how far a rescan has come.
+.n_latest_on_class <- function(con, build, same_output = ANALYZER_SAME_OUTPUT) {
   out <- c(on_class = 0L, latest = 0L)
   if (!SUMMARY_TABLE %in% DBI::dbListTables(con)) return(out)
   fields <- DBI::dbListFields(con, SUMMARY_TABLE)
@@ -669,9 +621,8 @@
   if (length(builds) && "analyzer_version" %in% fields) {
     out[["on_class"]] <- as.integer(DBI::dbGetQuery(con, sprintf(
       'SELECT COUNT(*) n FROM "%s" WHERE latest_release_date IS NOT NULL
-          AND analyzer_version IN (%s) AND NOT %s',
-      SUMMARY_TABLE, paste(rep("?", length(builds)), collapse = ","),
-      .reread_sql(con, build, reread)),
+          AND analyzer_version IN (%s)',
+      SUMMARY_TABLE, paste(rep("?", length(builds)), collapse = ",")),
       params = as.list(builds))$n)
   }
   out
@@ -820,19 +771,17 @@
   sort(as.character(pkgs))
 }
 
-#' Packages with a stored version that the rule `reread` wants read again,
-#' restricted to the current universe and excluding the packages the caller names.
-#'
-#' Any version counts, not the latest alone: a package may have had a pattern in
-#' its older versions only. Not filtered by the analyzer read attempts. A row
-#' named here was written by an analyzer, so a build that cannot read it fails
-#' the package, and the verdict parks it.
-.reread_todo <- function(con, build, universe_pkgs, skip_pkgs, reread) {
-  wanted <- .reread_sql(con, build, reread)
-  if (identical(wanted, "0")) return(character(0L))
-  pkgs <- DBI::dbGetQuery(con, sprintf('SELECT DISTINCT package FROM "%s" WHERE %s',
-                                       SUMMARY_TABLE, wanted))$package
-  sort(setdiff(intersect(pkgs, as.character(universe_pkgs)), skip_pkgs))
+#' Packages with stored rows that the current list no longer names and whose latest
+#' row this analyzer has not read. None when the list is empty: then it could not
+#' be fetched, and no package has left it.
+.unlisted_todo <- function(con, universe_pkgs, skip_pkgs) {
+  if (length(universe_pkgs) == 0L || !SUMMARY_TABLE %in% DBI::dbListTables(con)) {
+    return(character(0L))
+  }
+  stored <- DBI::dbGetQuery(con, sprintf('SELECT DISTINCT package FROM "%s"',
+                                         SUMMARY_TABLE))$package
+  .recollect_todo(con, setdiff(stored, as.character(universe_pkgs)), skip_pkgs,
+                  sentinel = "datasets_scanned", latest_only = TRUE)
 }
 
 #' Clear the dataset-scan marker on rows produced by a build outside the running
@@ -841,9 +790,6 @@
 #' The marker records that a package was scanned, not what scanned it, so after
 #' an upgrade every package looks done and nothing re-runs. Comparing against the
 #' version the binary reports puts the stale ones back in the queue.
-#'
-#' The rows ANALYZER_REREAD names keep their marker: their datasets read the same
-#' under the new build, and .reread_todo queues them.
 #'
 #' Does nothing when the running version cannot be determined: clearing on a
 #' guess would re-scan the archive on every run and never settle.
@@ -980,19 +926,15 @@
 
 # The stored rows a plan reads, per package, taken before the fork because a
 # worker has no database. A list named by `pkgs`; a package with nothing stored
-# gets zero-row frames. `text_ok` is the versions a 0.5.0 or later build read,
-# and `reread` marks the rows that rule wants read again under `build`. Neither
-# has a default: a plan made without them would skip what the queue sent it.
-.prior_state <- function(con, text_con, pkgs, output_class, build, reread, chunk = 500L) {
+# gets zero-row frames. `text_ok` is the versions a 0.5.0 or later build read.
+.prior_state <- function(con, text_con, pkgs, output_class, chunk = 500L) {
   pkgs <- as.character(pkgs)
   summary_types <- c(version = "character", analyzer_version = "character",
                      n_fns_r_null = "logical", detail_scanned = "integer",
                      datasets_scanned = "integer", latest = "logical",
-                     released = "character", dep_list = "character", authors = "character",
-                     reread = "logical")
+                     released = "character", dep_list = "character", authors = "character")
   summary_exprs <- list(n_fns_r_null = list("n_fns_r IS NULL", "n_fns_r", "1"),
-                        latest = list("latest_release_date IS NOT NULL", "latest_release_date", "0"),
-                        reread = list(.reread_sql(con, build, reread), "version", "0"))
+                        latest = list("latest_release_date IS NOT NULL", "latest_release_date", "0"))
   api_types <- c(version = "character", exports_added = "character",
                  exports_removed = "character", n_exports = "integer")
   state_types <- c(version = "character", commit_sha = "character", tree_sha = "character",
@@ -1595,11 +1537,9 @@ run_update <- function(io, out_dir, shard_size = SHARD_SIZE, force_full = FALSE,
   tried_pkgs <- setdiff(.tried_this_run(con, run_id), perm_fail_pkgs)
   skip_pkgs  <- c(perm_fail_pkgs, tried_pkgs)
 
-  # Which builds count as this one, which of their rows are read again all the
-  # same, and how many latest rows that leaves.
+  # Which builds count as this one, and how many latest rows they wrote.
   output_class <- .analyzer_output_class(analyzer_version)
-  reread       <- .reread_rule()
-  on_class     <- .n_latest_on_class(con, analyzer_version, reread = reread)
+  on_class     <- .n_latest_on_class(con, analyzer_version)
   message(sprintf("analyzer %s, output class %s; latest rows on class: %d of %d",
                   analyzer_version %||% "none",
                   if (length(output_class)) paste(output_class, collapse = " ") else "none",
@@ -1668,13 +1608,13 @@ run_update <- function(io, out_dir, shard_size = SHARD_SIZE, force_full = FALSE,
     dataset_backfill <- .recollect_todo(
       con, universe$package, c(skip_pkgs, unread_pkgs),
       sentinel = "datasets_scanned", latest_only = TRUE)
-    # And any package with a version this build reads differently from the listed
-    # build that wrote it. The version leaves the queue once this build has read it.
-    reread_todo <- .reread_todo(con, analyzer_version, universe$package, skip_pkgs, reread)
-    message(sprintf("packages with a version to read again (ANALYZER_REREAD): %d",
-                    length(reread_todo)))
-    todo_pkgs <- sort(unique(c(changed, backfill, detail_backfill, dataset_backfill,
-                               reread_todo)))
+    todo_pkgs <- sort(unique(c(changed, backfill, detail_backfill, dataset_backfill)))
+    # Last, the stored packages the list no longer names. Bioconductor keeps the
+    # repository of a package it removed. Each is read once per output class, or
+    # parked when it cannot be fetched.
+    unlisted <- .unlisted_todo(con, universe$package, c(skip_pkgs, unread_pkgs))
+    message(sprintf("packages no longer listed to re-read: %d", length(unlisted)))
+    todo_pkgs <- c(todo_pkgs, unlisted)
   }
 
   # Take the first shard_size packages from the to-do list (deterministic order).
@@ -1710,6 +1650,7 @@ run_update <- function(io, out_dir, shard_size = SHARD_SIZE, force_full = FALSE,
   shard_api_list       <- list()
   shard_functions_list <- list()
   shard_edges_list     <- list()
+  shard_external_calls_list <- list()
   shard_datasets_list  <- list()
   shard_text_list      <- list()
   shard_state_list     <- list()
@@ -1742,8 +1683,7 @@ run_update <- function(io, out_dir, shard_size = SHARD_SIZE, force_full = FALSE,
   # --bootstrap, there is no prior and every release is read.
   skip_on     <- isTRUE(VERSION_SKIP) && !isTRUE(force_full)
   shard_prior <- if (skip_on) {
-    .prior_state(con, text_con, shard_pkgs, output_class, build = analyzer_version,
-                 reread = reread)
+    .prior_state(con, text_con, shard_pkgs, output_class)
   } else {
     list()
   }
@@ -1813,7 +1753,8 @@ run_update <- function(io, out_dir, shard_size = SHARD_SIZE, force_full = FALSE,
     .done(TRUE, "ok", nrow(res$summary), el, .clone_note(ok))
     list(package = pkg, ok = TRUE, elapsed = el,
          summary = res$summary, churn = res$churn, api = res$api,
-         functions = res$functions, edges = res$edges, datasets = res$datasets,
+         functions = res$functions, edges = res$edges,
+         external_calls = res$external_calls, datasets = res$datasets,
          text = res$text, binary_versions = res$binary_versions, state = res$state,
          skip = res$skip)
   }
@@ -1822,7 +1763,7 @@ run_update <- function(io, out_dir, shard_size = SHARD_SIZE, force_full = FALSE,
                                 mc.cores       = ANALYSIS_CORES,
                                 mc.preschedule = FALSE)
 
-  # Collect results in input order (shard_pkgs is sorted, so DB is deterministic).
+  # Collect results in input order (shard_pkgs has a fixed order, so DB is deterministic).
   # All DB writes happen here in the parent process.
   for (i in seq_along(results)) {
     r   <- results[[i]]
@@ -1877,6 +1818,7 @@ run_update <- function(io, out_dir, shard_size = SHARD_SIZE, force_full = FALSE,
         shard_api_list[[pkg]]       <- r$api
         shard_functions_list[[pkg]] <- r$functions
         shard_edges_list[[pkg]]     <- r$edges
+        shard_external_calls_list[[pkg]] <- r$external_calls
         shard_datasets_list[[pkg]]  <- r$datasets
         shard_text_list[[pkg]]      <- r$text
         shard_state_list[[pkg]]     <- r$state
@@ -1899,6 +1841,8 @@ run_update <- function(io, out_dir, shard_size = SHARD_SIZE, force_full = FALSE,
   fresh_api       <- both(shard_api_list, "api")             %||% .empty_api()
   fresh_functions <- both(shard_functions_list, "functions") %||% .empty_functions_df()
   fresh_edges     <- both(shard_edges_list, "edges")         %||% .empty_edges_df()
+  fresh_external_calls <- both(shard_external_calls_list, "external_calls") %||%
+    .empty_external_calls_df()
   fresh_datasets  <- both(shard_datasets_list, "datasets")   %||% .empty_datasets_df()
   fresh_text      <- .bind_release_text(c(shard_text_list, part("text")))
   fresh_state     <- both(shard_state_list, "state")         %||% .empty_version_state()
@@ -1949,12 +1893,13 @@ run_update <- function(io, out_dir, shard_size = SHARD_SIZE, force_full = FALSE,
                  description_df = of_walked(fresh_text$description_latest),
                  release_notes_df = of_walked(fresh_text$release_notes_latest),
                  analyzer_version = analyzer_version,
-                 state_df = of_walked(fresh_state))
+                 state_df = of_walked(fresh_state),
+                 external_calls_df = of_walked(fresh_external_calls))
   }
   if (length(partial) > 0L) {
     upsert_versions(con, of_partial(fresh_summary), derived, of_partial(fresh_churn),
                     of_partial(fresh_api), of_partial(fresh_functions), of_partial(fresh_edges),
-                    state_df = of_partial(fresh_state),
+                    of_partial(fresh_external_calls), state_df = of_partial(fresh_state),
                     row_keys = row_keys, api_keys = api_keys, newest = newest,
                     latest_pkgs = latest_pkgs,
                     description_df = of_partial(fresh_text$description_latest),
@@ -2060,10 +2005,10 @@ run_update <- function(io, out_dir, shard_size = SHARD_SIZE, force_full = FALSE,
   # One-line closing summary, printed after the collection loop and before the
   # manifest is written, so the merged CI log shows what this shard accomplished.
   cat(sprintf(
-    "shard done in %.0fs: %d/%d ok, %d failed; %d versions, %d functions, %d edges written; DB %d/%d; %d queued; complete=%s\n",
+    "shard done in %.0fs: %d/%d ok, %d failed; %d versions, %d functions, %d edges, %d external calls written; DB %d/%d; %d queued; complete=%s\n",
     as.numeric(difftime(Sys.time(), t_shard0, units = "secs")),
     length(fresh_pkgs) + n_nothing_read, length(shard_pkgs), length(shard_failures),
-    nrow(fresh_summary), nrow(fresh_functions), nrow(fresh_edges),
+    nrow(fresh_summary), nrow(fresh_functions), nrow(fresh_edges), nrow(fresh_external_calls),
     n_analyzed_pkgs, n_universe, length(remaining_after),
     tolower(as.character(bootstrap_complete))),
     file = stdout())
@@ -2082,8 +2027,7 @@ run_update <- function(io, out_dir, shard_size = SHARD_SIZE, force_full = FALSE,
                     n_datasets_unmeasured = .n_datasets_unmeasured(data_con),
                     analyzer_version = analyzer_version,
                     output_class = I(output_class),
-                    n_latest_on_build = .n_latest_on_class(con, analyzer_version,
-                                                           reread = reread)[["on_class"]],
+                    n_latest_on_build = .n_latest_on_class(con, analyzer_version)[["on_class"]],
                     n_versions_unrecorded = .n_versions_unrecorded(con),
                     # Whole database, like the line above: a shard's own figures
                     # are in its log, and the last shard may have written nothing.
@@ -2147,7 +2091,7 @@ run_update <- function(io, out_dir, shard_size = SHARD_SIZE, force_full = FALSE,
     con, series = "code", repo = PUBLISH_REPO, db_filename = DB_FILENAME,
     db_bytes = code_db_bytes,
     tables = c("bioc_code_summary", "bioc_api_history", "bioc_functions",
-               "bioc_call_edges", "bioc_code_churn"),
+               "bioc_call_edges", "bioc_external_calls", "bioc_code_churn"),
     fp_table = "bioc_code_summary", fp_cols = c("package", "version"),
     pkg_table = "bioc_code_summary", ver_table = "bioc_code_summary",
     stat_table = "bioc_code_summary", stat_cols = c("loc_r", "n_fns_r"),
@@ -2241,7 +2185,6 @@ if (identical(sys.nframe(), 0L)) {
   source(file.path(.script_dir, "analyze.R"))
   source(file.path(.script_dir, "export.R"))
   source(file.path(.script_dir, "release_text.R"))
-  ANALYZER_REREAD_FILE <- file.path(.script_dir, "analyzer-reread-packages.txt")
 
   args <- commandArgs(trailingOnly = TRUE)
 

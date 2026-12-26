@@ -1,7 +1,8 @@
 # tests/testthat/test-detail.R: per-function / per-call-edge detail storage.
 #
 # Covers latest-version gating in analyze_package (via a stub analyzer that emits
-# a fixture NDJSON stream) and the bioc_functions / bioc_call_edges export path.
+# a fixture NDJSON stream) and the bioc_functions / bioc_call_edges /
+# bioc_external_calls export path.
 # No real rpkg-analyzer binary is required.
 
 .detail_fixture_lines <- function() {
@@ -12,7 +13,21 @@
     '{"rec":"function","lang":"c","name":"native_helper","file":"src/helper.c","line":12,"loc":20}',
     '{"rec":"call_edge","graph":"r","from":"foo","to":"bar"}',
     '{"rec":"call_edge","graph":"native","from":"foo","to":"native_helper"}',
-    '{"rec":"call_edge","graph":"c","from":"native_helper","to":"malloc"}'
+    '{"rec":"call_edge","graph":"c","from":"native_helper","to":"malloc"}',
+    '{"rec":"external_call","package":"stats","calls":3,"functions":{"sd":1,"var":2}}',
+    '{"rec":"external_call","package":null,"calls":1,"functions":{"head":1}}'
+  )
+}
+
+# The rows of the two external_call records above.
+.make_external_calls <- function(package = "pkgA", version = "1.0") {
+  data.frame(
+    package        = package,
+    version        = version,
+    called_package = c("stats", "stats", NA),
+    `function`     = c("sd", "var", "head"),
+    calls          = c(1L, 2L, 1L),
+    check.names = FALSE, stringsAsFactors = FALSE
   )
 }
 
@@ -70,14 +85,14 @@
 # analyze_package: detail is stored per version
 # ---------------------------------------------------------------------------
 
-test_that("analyze_package returns functions/edges frames", {
+test_that("analyze_package returns functions/edges/external calls frames", {
   repo <- tempfile("ccm_detail_")
   on.exit(unlink(repo, recursive = TRUE), add = TRUE)
   .make_two_version_repo(repo)
 
   result <- analyze_package(repo, "mypkg")
 
-  expect_true(all(c("summary", "churn", "api", "functions", "edges") %in%
+  expect_true(all(c("summary", "churn", "api", "functions", "edges", "external_calls") %in%
                     names(result)))
   expect_s3_class(result$functions, "data.frame")
   expect_s3_class(result$edges, "data.frame")
@@ -88,9 +103,11 @@ test_that("analyze_package returns functions/edges frames", {
   )
   expect_identical(names(result$edges),
                    c("package", "version", "graph", "from", "to"))
+  expect_identical(names(result$external_calls),
+                   c("package", "version", "called_package", "function", "calls"))
 })
 
-test_that("analyze_package stores detail for all versions", {
+test_that("analyze_package stores detail for all versions, and the external calls of the latest", {
   skip_on_os("windows")
   stub_dir <- tempfile("ccm_stub_")
   dir.create(stub_dir)
@@ -116,6 +133,8 @@ test_that("analyze_package stores detail for all versions", {
   expect_setequal(unique(result$edges$version), c("1.0", "1.1"))
   expect_equal(nrow(result$edges), 6L)        # 3 edges x 2 versions
 
+  expect_identical(result$external_calls, .make_external_calls("mypkg", "1.1"))
+
   # Honest NA survives the round trip: compiled function, present in each version.
   nat <- result$functions[result$functions$name == "native_helper", ]
   expect_equal(nrow(nat), 2L)
@@ -137,6 +156,7 @@ test_that("analyze_package yields zero detail rows when no binary is available",
   result <- analyze_package(repo, "mypkg")
   expect_equal(nrow(result$functions), 0L)
   expect_equal(nrow(result$edges), 0L)
+  expect_equal(nrow(result$external_calls), 0L)
 })
 
 # ---------------------------------------------------------------------------
@@ -241,6 +261,44 @@ test_that("upsert_shard replaces a package's detail rows across versions", {
   expect_equal(n_fns, 2L)
 })
 
+test_that("upsert_shard writes the calls to other packages, and those of the newest version alone", {
+  con <- open_or_init_db(withr::local_tempfile(fileext = ".db"))
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  write <- function(package, version, calls) {
+    upsert_shard(con, .mini_summary(package, version), .empty_churn_df(), .empty_api_df(),
+                 external_calls_df = calls)
+  }
+  stored <- function() DBI::dbReadTable(con, "bioc_external_calls", check.names = FALSE)
+
+  write("pkgA", "1.0", .make_external_calls("pkgA", "1.0"))
+  write("pkgB", "2.0", .make_external_calls("pkgB", "2.0"))
+  write("pkgA", "1.1", .make_external_calls("pkgA", "1.1"))
+  expect_identical(stored(), rbind(.make_external_calls("pkgB", "2.0"),
+                                   .make_external_calls("pkgA", "1.1")))
+  info <- DBI::dbGetQuery(con, 'PRAGMA table_info("bioc_external_calls")')
+  expect_identical(info$name, c("package", "version", "called_package", "function", "calls"))
+  expect_identical(info$type, c(rep("TEXT", 4L), "INTEGER"))
+  plan <- DBI::dbGetQuery(con, paste(
+    "EXPLAIN QUERY PLAN SELECT * FROM bioc_external_calls WHERE package = 'a' AND version = '1'"))
+  expect_match(plan$detail, "idx_bioc_external_calls_pkg_ver (package=? AND version=?)", fixed = TRUE)
+
+  # A shard that does not have the frame leaves the table alone, and a package
+  # that calls no other package any more has no rows left.
+  write("pkgA", "1.2", NULL)
+  expect_identical(nrow(stored()), 6L)
+  write("pkgA", "1.2", .empty_external_calls_df())
+  expect_identical(stored(), .make_external_calls("pkgB", "2.0"))
+})
+
+test_that("the first shard makes the table of calls even when it has none", {
+  con <- open_or_init_db(withr::local_tempfile(fileext = ".db"))
+  on.exit(DBI::dbDisconnect(con), add = TRUE)
+  upsert_shard(con, .mini_summary(), .empty_churn_df(), .empty_api_df(),
+               external_calls_df = .empty_external_calls_df())
+  info <- DBI::dbGetQuery(con, 'PRAGMA table_info("bioc_external_calls")')
+  expect_identical(info$type, c(rep("TEXT", 4L), "INTEGER"))
+})
+
 test_that("upsert_shard remains backward compatible without detail frames", {
   tmp <- tempfile(fileext = ".db")
   on.exit(unlink(tmp), add = TRUE)
@@ -252,4 +310,5 @@ test_that("upsert_shard remains backward compatible without detail frames", {
   )
   # Detail tables are not forced into existence by a detail-free shard.
   expect_false("bioc_functions" %in% DBI::dbListTables(con))
+  expect_false("bioc_external_calls" %in% DBI::dbListTables(con))
 })
