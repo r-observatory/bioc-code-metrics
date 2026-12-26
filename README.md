@@ -104,7 +104,8 @@ Both databases have:
   lacks.
 - `bioc_description_history`, `bioc_release_notes_history` and
   `bioc_release_text_versions` - every DESCRIPTION field and NEWS section of
-  every analysed release, uncut, and which releases were read. Not merged into
+  every analysed release, and which releases were read. DESCRIPTION fields are
+  whole; NEWS sections are cut at 16,384 bytes. Not merged into
   `observatory.db`.
 
 `bioc-data-metrics.db`:
@@ -149,11 +150,12 @@ for each:
 - `undocumented_params_rate` is right from 0.5.5 on. In a row of an older build it is
   too high for many packages.
 - 0.5.5 also corrects `compiled_external_lib_exposure`, `sysreq_has_java`,
-  `comment_lines_src` and `translations`, and for data sets the places of missing
-  values, `crs_epsg`, `dt_indices`, `n_nan`, `n_infinite_pos` and `n_infinite_neg`. The
-  analyzer's README says what was wrong in the rows of an older build.
-- `confidence` in `bioc_dataset_versions` is `exact`, `degraded` or `unmeasured`. An
-  unmeasured dataset has no `content_id`.
+  `comment_lines_src`, `comment_lines_tests` and `translations`, and for data sets the
+  places of missing values, `crs_epsg`, `dt_indices`, `n_nan`, `n_infinite_pos` and
+  `n_infinite_neg`. The analyzer's README says what was wrong in the rows of an older
+  build.
+- `confidence` in `bioc_dataset_versions` is `exact`, `degraded` or `needs_r`. A
+  dataset without a `content_id` has no figures, whatever `confidence` says.
 - What the metrics mean is in the
   [analyzer's README](https://github.com/r-observatory/rpkg-analyzer#readme).
 
