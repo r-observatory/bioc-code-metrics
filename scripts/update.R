@@ -1089,7 +1089,9 @@ default_io <- function() {
       clone_with_fallback(pkg, dest, base = BIOC_GIT_BASE,
                           fallback = BIOC_GIT_FALLBACK_BASE,
                           token = Sys.getenv("GITHUB_TOKEN", ""))
-    }
+    },
+
+    dictionary = function() stream_dictionary(DICTIONARY_FILE, "bioc_")
   )
 }
 
@@ -2016,6 +2018,16 @@ run_update <- function(io, out_dir, shard_size = SHARD_SIZE, force_full = FALSE,
                             verdict_counts$over_cap_ok$count), file = stdout())
   flush(stdout())
 
+  # ---- 8c. What the tables and columns mean ---------------------------------
+  # Only on a run that is going to publish: a changed text goes out with the
+  # next release and never starts one. A run that publishes nothing leaves the
+  # databases alone, since the manifests it refreshes describe the published
+  # ones. Before the manifests, which describe the files as they are published.
+  if (isTRUE(changed)) {
+    write_dictionaries(stats::setNames(list(con, data_con), basename(c(db_path, data_db_path))),
+                       io$dictionary)
+  }
+
   db_invariants <- .version_skip_invariants(con, data_con)
   bootstrap <- list(n_analyzed = n_analyzed_pkgs, n_universe = n_universe,
                     n_remaining = length(remaining_after),
@@ -2091,7 +2103,8 @@ run_update <- function(io, out_dir, shard_size = SHARD_SIZE, force_full = FALSE,
     con, series = "code", repo = PUBLISH_REPO, db_filename = DB_FILENAME,
     db_bytes = code_db_bytes,
     tables = c("bioc_code_summary", "bioc_api_history", "bioc_functions",
-               "bioc_call_edges", "bioc_external_calls", "bioc_code_churn"),
+               "bioc_call_edges", "bioc_external_calls", "bioc_code_churn",
+               "data_dictionary"),
     fp_table = "bioc_code_summary", fp_cols = c("package", "version"),
     pkg_table = "bioc_code_summary", ver_table = "bioc_code_summary",
     stat_table = "bioc_code_summary", stat_cols = c("loc_r", "n_fns_r"),
@@ -2100,7 +2113,8 @@ run_update <- function(io, out_dir, shard_size = SHARD_SIZE, force_full = FALSE,
   data_manifest <- build_manifest(
     data_con, series = "data", repo = PUBLISH_REPO, db_filename = DATA_DB_FILENAME,
     db_bytes = data_db_bytes,
-    tables = c("bioc_datasets", "bioc_dataset_versions", "bioc_dataset_contents"),
+    tables = c("bioc_datasets", "bioc_dataset_versions", "bioc_dataset_contents",
+               "data_dictionary"),
     fp_table = "bioc_datasets", fp_cols = c("package", "name", "current_content_id"),
     pkg_table = "bioc_datasets", ver_table = "bioc_dataset_versions",
     stat_table = "bioc_dataset_contents", stat_cols = c("nrow", "ncol"),
@@ -2185,6 +2199,9 @@ if (identical(sys.nframe(), 0L)) {
   source(file.path(.script_dir, "analyze.R"))
   source(file.path(.script_dir, "export.R"))
   source(file.path(.script_dir, "release_text.R"))
+  source(file.path(.script_dir, "dictionary.R"))
+  source(file.path(.script_dir, "analyzer_dictionary.R"))
+  DICTIONARY_FILE <- file.path(.script_dir, "..", "dictionary.csv")
 
   args <- commandArgs(trailingOnly = TRUE)
 

@@ -12,6 +12,8 @@ BIOC_GIT_FALLBACK_SKIP <- c("ChIPXpressData")
 PUBLISH_REPO  <- "r-observatory/bioc-code-metrics"
 DB_FILENAME   <- "bioc-code-metrics.db"
 DATA_DB_FILENAME <- "bioc-data-metrics.db"
+# What the published tables and columns mean, for those this pipeline fills itself.
+DICTIONARY_FILE <- "dictionary.csv"
 # Backoff between attempts at the bioconductor.org release lookup, in seconds;
 # one more attempt is made than there are waits. The first wait is small because
 # most failures are a one-off blip; the tail covers a real outage, of the kind

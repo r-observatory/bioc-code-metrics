@@ -69,6 +69,10 @@ For Bioconductor's data together with the other R Observatory sources, use
 
 ## Tables
 
+Both databases have:
+
+- `data_dictionary` - what each table and column means.
+
 `bioc-code-metrics.db`:
 
 - `bioc_code_summary` - one row per package release, with the metric columns. Key
@@ -190,6 +194,8 @@ covered. Set `GITHUB_TOKEN` so git fetches are authenticated.
 When a clone from `github.com/bioc` fails for any reason but its time limit, the package is cloned from `git.bioconductor.org` instead, without the token and under `FALLBACK_GIT_TIMEOUT` (900 s). Most packages `github.com/bioc` lacks hold a file over 100 MiB or more than 2 GB of history, which GitHub refuses. `BIOC_GIT_FALLBACK_SKIP` in `scripts/config.R` names packages too big for a runner. A package cloned from the fallback ends its worker line with `cloned from https://git.bioconductor.org/packages`; a failure names each server tried and git's first error line from each. Each shard prints `df -h` beside `free -m`.
 
 `test-record-memo.R` also runs the rpkg-analyzer builds that `RPA_TEST_BIN_040` and `RPA_TEST_BIN_050` name. `test-record-parse-corpus.R` holds the record parse and the dataset memo to the per-line parser over whole corpora of analyzer output when `RPA_PARSE_CORPUS_050` and `RPA_PARSE_CORPUS_040` name them as absolute paths: every `*.ndjson` or `*.ndjson.gz` file below, where the files under `mv/<package>/` are one package's versions in name order. With `RPA_PARSE_CORPUS_REPORT` set it appends one line per corpus, the label, the files read and the files found identical, separated by tabs.
+
+The descriptions in `data_dictionary` come from `dictionary.csv`, which has the tables and the columns this pipeline fills itself, and from the `dictionary.csv` that lies beside the analyzer binary for the columns it fills. Where both have a column, the row here counts. A test fails when a published table or column has no description; the daily run skips it with `SKIP_DICTIONARY_TEST`. A changed text goes out with the next shard that is published and does not start one.
 
 ## Notes
 
