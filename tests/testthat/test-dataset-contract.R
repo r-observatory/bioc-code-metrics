@@ -34,10 +34,8 @@
 )
 
 # Declared columns the analyzer does not put on a dataset record, and why. A
-# name here is a claim that the column is not dead: it is either filled from
-# somewhere other than a top-level key, or it is the top-level home of a field
-# the analyzer currently reports only per column, where the value survives
-# inside the columns JSON and the column itself is the one that reads NULL.
+# name here is a claim that the column is not dead: it is filled from somewhere
+# other than a top-level key.
 #
 # Adding a name here is the whole point of the friction: it says out loud that
 # a public column is empty and someone decided that is acceptable for now.
@@ -51,21 +49,7 @@
   # a column profile it refused to store because the value was too large to
   # load anywhere downstream. Zero on every row the analyzer describes
   # honestly, which is why it reads as unfilled here and not as dead.
-  "columns_refused_bytes",
-
-  # Reported per column, inside the columns JSON, and never for the object as a
-  # whole. Both are properties of a geometry column, and a geometry column is
-  # something a table has rather than something a table is, so no dataset-level
-  # value exists to put here.
-  "is_geometry", "n_empty",
-
-  # Not emitted anywhere, at any level, by any shape. The one dead column:
-  # declared, shipped, and NULL for every package in the release. A ts carries
-  # its observations per unit of time in a `frequency` attribute, which the
-  # reader emits under the name ts_frequency, so nothing ever fills this.
-  # Removing a column is a separate exercise from noticing it, because the
-  # pipelines only ever ALTER ADD and the published data has readers.
-  "frequency"
+  "columns_refused_bytes"
 )
 
 # Run the analyzer over the fixture package once per session and return the
@@ -327,15 +311,4 @@ test_that("no dataset column is exempted on a claim the analyzer contradicts", {
       "these columns are exempted as unfillable and the analyzer emits them ",
       "at the top level: ", paste(stale, collapse = ", "),
       ". Take each off .CONTRACT_NOT_EMITTED."))
-
-  # Then the reasons. Of the three claims, the two that say a value exists
-  # somewhere are checkable; n_cols is derived by .datasets_frame, so it is
-  # exempt from the check as well as from the spec.
-  per_column <- c("is_geometry", "n_empty")
-  expect_identical(sort(setdiff(per_column, keys$nested)), character(0L))
-
-  # And the dead ones are genuinely dead: not at the top level, not per column,
-  # not anywhere in the stream.
-  dead <- setdiff(.CONTRACT_NOT_EMITTED, c(per_column, "n_cols"))
-  expect_identical(sort(intersect(dead, c(keys$top, keys$nested))), character(0L))
 })

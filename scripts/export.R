@@ -237,7 +237,7 @@ metrics_fingerprint <- function(summary_df) {
   shape_fp = "TEXT",
   dim = "TEXT", n_dim = "INTEGER",
   n_stored = "INTEGER", n_cells = "INTEGER", density = "REAL",
-  geom_type = "TEXT", is_geometry = "INTEGER", n_geometries = "INTEGER",
+  geom_type = "TEXT", n_geometries = "INTEGER",
   is_spatial = "INTEGER", bbox = "TEXT",
 
   # What a column or a grid holds, on the same terms summary() reports it.
@@ -306,8 +306,7 @@ metrics_fingerprint <- function(summary_df) {
   # Where a series starts and how often it is sampled. The `tsp` attribute is
   # not hashed, so twelve monthly readings from 2000 and the same twelve read as
   # quarterly readings from 1990 hold the same numbers.
-  ts_start = "REAL", ts_end = "REAL", ts_frequency = "REAL", frequency = "REAL",
-  ts_span = "REAL",
+  ts_start = "REAL", ts_end = "REAL", ts_frequency = "REAL", ts_span = "REAL",
 
   # The index of an indexed series, which is an attribute beside the values
   # rather than a column of them, and every figure taken off it.
@@ -320,8 +319,8 @@ metrics_fingerprint <- function(summary_df) {
   # Spatial detail read off the coordinates, and the projection written beside
   # them. The coordinates are hashed and the projection is not, so a bounding
   # box of the same numbers can mean two different places.
-  geom_dimension = "TEXT", n_empty = "INTEGER",
-  crs_input = "TEXT", crs_epsg = "INTEGER", crs_wkt = "TEXT",
+  geom_dimension = "TEXT", crs_input = "TEXT", crs_epsg = "INTEGER",
+  crs_wkt = "TEXT",
 
   # How a matrix is held, all of it read off the class rather than the cells.
   matrix_shape = "TEXT", matrix_storage = "TEXT",

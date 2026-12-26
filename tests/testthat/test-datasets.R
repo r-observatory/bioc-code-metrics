@@ -1773,7 +1773,7 @@ test_that("what the reader says about the data sits with the data", {
     "levels", "n_levels", "is_ordered",
     "is_grouped", "group_vars", "n_groups", "is_rowwise",
     "dt_key", "dt_indices",
-    "ts_start", "ts_end", "ts_frequency", "frequency", "ts_span",
+    "ts_start", "ts_end", "ts_frequency", "ts_span",
     "index_start", "index_end", "index_n", "index_class", "index_span",
     "index_tz", "index_delta", "index_regular", "index_n_gaps",
     "index_max_gap", "index_sorted", "index_has_duplicates",
@@ -1974,6 +1974,32 @@ test_that("how a help page documents a dataset lands on its identity row", {
   expect_identical(got$dataset_doc_format, 1L)
   expect_false(any(c("dataset_doc_source", "dataset_doc_format") %in%
                      DBI::dbListFields(con, "bioc_dataset_contents")))
+})
+
+test_that("three columns the analyzer never fills are left out of a new database, and stay in an old one", {
+  never <- c("frequency", "is_geometry", "n_empty")
+  con <- DBI::dbConnect(RSQLite::SQLite(), ":memory:")
+  on.exit(DBI::dbDisconnect(con))
+  write <- function(package, name) {
+    DBI::dbWithTransaction(con, .write_datasets_normalized(
+      con, .mk_wide_row(package, name = name), package))
+  }
+  profiles <- function() DBI::dbGetQuery(con, "SELECT * FROM bioc_dataset_contents ORDER BY content_id")
+  write("p", "one")
+  expect_identical(intersect(never, names(profiles())), character(0L))
+
+  # The published database has them.
+  for (col in never) {
+    DBI::dbExecute(con, sprintf("ALTER TABLE bioc_dataset_contents ADD COLUMN %s", col))
+  }
+  before <- profiles()
+  .ensure_dataset_columns(con)
+  write("p", "one")
+  write("q", "two")
+  expect_identical(profiles(), before)
+  expect_true(all(is.na(before[never])))
+  expect_identical(DBI::dbGetQuery(con, "SELECT DISTINCT content_id FROM bioc_dataset_versions")$content_id,
+                   before$content_id)
 })
 
 test_that("a catalog written before the documentation columns gains them empty", {
