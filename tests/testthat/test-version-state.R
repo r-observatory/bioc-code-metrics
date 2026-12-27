@@ -191,7 +191,8 @@ test_that("a package whose clone lists no versions keeps its rows and its state 
 
   for (b in .vst_branch(c("1.0", "1.1"))) .vst_git(src, "branch", "-q", "-D", b)
   m <- .vst_run(base, out_dir, "vstpkg", "1.2")
-  expect_identical(m$shard_failures$count, 0L)
+  # It counts as a fetch that failed.
+  expect_identical(m$shard_failures$count, 1L)
   # The read attempt a run that read nothing records is not the package's data.
   data_rows <- function(x) x[!grepl("_analyzer_read_attempts$", names(x))]
   expect_true(paste(DB_FILENAME, VERSION_STATE_TABLE) %in% names(before))
