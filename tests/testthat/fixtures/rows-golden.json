@@ -1,6 +1,6 @@
 {
-  "rows_generation": 2,
+  "rows_generation": 3,
   "output_class": ["0.5.5"],
-  "analyzer": "6c736941282d14cae61f6e1e2167f80492faf8b7162de6b01599344686cfa81e",
-  "fallback": "a9ce491ac7c8c8b6ede2f011758fe7d80a4b4a477580dbb6471c27ca48c97aa8"
+  "analyzer": "59beef1b493e8bf4405c4481252eb8d247b70e471d17c29575046a8322285e58",
+  "fallback": "e690b57419f28daf80dc2c34b717ff7515333e4c710c34a2c574d750959d2458"
 }

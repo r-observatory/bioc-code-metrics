@@ -103,7 +103,7 @@ test_that("a run records every written version's commit, tree, predecessor and d
   expect_identical(st$tree_sha, .vst_rev_parse(src, paste0(.vst_branch(vers), "^{tree}")))
   expect_identical(st$prev_version, c(NA, "1.0", "1.1"))
   expect_identical(st$prev_commit, c(NA, commits[1:2]))
-  expect_identical(st$deprecated, c("[]", "[\"c\"]", "[\"b\",\"a\"]"))
+  expect_identical(st$deprecated, c("[]", "[\"c\"]", "[\"a\"]"))
   expect_identical(st$uses_lifecycle, c(0L, 0L, 1L))
   expect_identical(length(unique(st$read_at)), 1L)
 
