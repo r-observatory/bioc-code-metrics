@@ -120,7 +120,7 @@
              "Depends: R (>= 4.5.0)", "Imports: utils, S4Vectors, lifecycle",
              "Suggests: knitr, rmarkdown, BiocStyle, covr", "LinkingTo: cpp11",
              "VignetteBuilder: knitr"),
-    exports = c("clamp", "scale01", "tally"),
+    exports = c("scale01", "tally"),
     code = c("add_one <- function(x) .Defunct(\"scale01\")",
              "clamp <- function(x, lo = 0, hi = 1) pmin(pmax(x, lo), hi)",
              "scale01 <- function(x) (x - min(x)) / diff(range(x))",
